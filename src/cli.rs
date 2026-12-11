@@ -203,18 +203,20 @@ mod tests {
         assert_eq!(again.recorder().config().streams.len(), 2);
         // Standalone: the file is read and never written.
         let file = dir.path().join("mine.json");
-        std::fs::write(
-            &file,
-            r#"{"streams":[{"id":"a","url":"rtsp://example.com/a"}]}"#,
-        )
-        .unwrap();
+        let out = dir.path().join("alone");
+        let json = serde_json::json!({
+            "streams": [{ "id": "a", "url": "rtsp://example.com/a" }],
+            "output_dir": out,
+        });
+        std::fs::write(&file, json.to_string()).unwrap();
         let before = std::fs::read(&file).unwrap();
         let alone = Place {
-            output: dir.path().join("alone"),
+            bin: dir.path().join("bin"),
             ..place(true, Some(file.clone()), None)
         };
         let mut app = build(&alone, &|_| None, None, Some(b"#!/bin/sh\n")).unwrap();
         assert_eq!(app.recorder().list(), ["a"]);
+        assert!(out.join("a").is_dir());
         app.handle("app/recorder/config/remove", b"a").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), before);
         // A configuration that is not one is the error.
