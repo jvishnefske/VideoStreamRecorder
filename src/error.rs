@@ -1,30 +1,43 @@
-use thiserror::Error;
+//! The recorder's errors.
 
-#[derive(Error, Debug)]
+use std::fmt;
+
+/// Why a recorder operation failed.
+#[derive(Debug)]
 pub enum RecorderError {
-    #[error("FFmpeg error: {0}")]
-    FFmpeg(#[from] ffmpeg_next::Error),
-
-    #[error("IO error: {0}")]
-    Io(#[from] std::io::Error),
-
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
-
-    #[error("Recording already in progress")]
+    /// A file or process operation failed.
+    Io(std::io::Error),
+    /// The stream is recording already.
     AlreadyRecording,
-
-    #[error("Recording not active")]
+    /// The stream is not recording.
     NotRecording,
-
-    #[error("Disk full - cannot continue recording")]
+    /// The disk is over its threshold.
     DiskFull,
+    /// No stream has this id.
+    UnknownStream(String),
+    /// The configuration is not usable.
+    Config(String),
+}
 
-    #[error("Stream connection failed: {0}")]
-    StreamConnection(String),
+impl fmt::Display for RecorderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RecorderError::Io(e) => write!(f, "IO error: {e}"),
+            RecorderError::AlreadyRecording => f.write_str("Recording already in progress"),
+            RecorderError::NotRecording => f.write_str("Recording not active"),
+            RecorderError::DiskFull => f.write_str("Disk full - cannot continue recording"),
+            RecorderError::UnknownStream(id) => write!(f, "Stream not found: {id}"),
+            RecorderError::Config(why) => write!(f, "Configuration: {why}"),
+        }
+    }
+}
 
-    #[error("Anyhow error: {0}")]
-    Anyhow(#[from] anyhow::Error),
+impl std::error::Error for RecorderError {}
+
+impl From<std::io::Error> for RecorderError {
+    fn from(e: std::io::Error) -> Self {
+        RecorderError::Io(e)
+    }
 }
 
 #[cfg(test)]
@@ -32,41 +45,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_already_recording_error_display() {
-        let error = RecorderError::AlreadyRecording;
-        assert_eq!(error.to_string(), "Recording already in progress");
-    }
-
-    #[test]
-    fn test_not_recording_error_display() {
-        let error = RecorderError::NotRecording;
-        assert_eq!(error.to_string(), "Recording not active");
-    }
-
-    #[test]
-    fn test_disk_full_error_display() {
-        let error = RecorderError::DiskFull;
-        assert_eq!(error.to_string(), "Disk full - cannot continue recording");
-    }
-
-    #[test]
-    fn test_stream_connection_error_display() {
-        let error = RecorderError::StreamConnection("Connection refused".to_string());
-        assert_eq!(error.to_string(), "Stream connection failed: Connection refused");
-    }
-
-    #[test]
-    fn test_io_error_conversion() {
-        let io_error = std::io::Error::new(std::io::ErrorKind::NotFound, "File not found");
-        let recorder_error: RecorderError = io_error.into();
-        assert!(matches!(recorder_error, RecorderError::Io(_)));
-        assert!(recorder_error.to_string().contains("IO error"));
-    }
-
-    #[test]
-    fn test_error_is_debug() {
-        let error = RecorderError::DiskFull;
-        let debug_str = format!("{:?}", error);
-        assert!(debug_str.contains("DiskFull"));
+    fn every_error_says_what_went_wrong() {
+        assert_eq!(
+            RecorderError::AlreadyRecording.to_string(),
+            "Recording already in progress"
+        );
+        assert_eq!(
+            RecorderError::NotRecording.to_string(),
+            "Recording not active"
+        );
+        assert_eq!(
+            RecorderError::DiskFull.to_string(),
+            "Disk full - cannot continue recording"
+        );
+        assert_eq!(
+            RecorderError::UnknownStream("cam9".into()).to_string(),
+            "Stream not found: cam9"
+        );
+        assert_eq!(
+            RecorderError::Config("no streams".into()).to_string(),
+            "Configuration: no streams"
+        );
+        let io: RecorderError = std::io::Error::new(std::io::ErrorKind::NotFound, "gone").into();
+        assert!(matches!(io, RecorderError::Io(_)));
+        assert!(io.to_string().contains("IO error: gone"));
+        assert!(format!("{:?}", RecorderError::DiskFull).contains("DiskFull"));
     }
 }

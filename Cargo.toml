@@ -1,29 +1,36 @@
 [package]
 name = "video-stream-recorder"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
-description = "12-factor app for recording HTTPS webcam streams"
+rust-version = "1.88"
+description = "Records RTSP/HTTP(S) camera streams to segmented MP4 as a native payload of a middleware POSIX node"
+license = "MIT"
 
 [dependencies]
-tokio = { version = "1.0", features = ["full"] }
-axum = "0.7"
-tower = "0.4"
-tower-http = { version = "0.5", features = ["trace", "cors", "fs"] }
+# The payload side of the node's link (stdin/stdout frames) and the
+# middleware's request types. Pinned to a revision: see README, "The
+# middleware revision".
+mw-native-payload = { git = "https://github.com/jvishnefske/middleware", rev = "8f52c257b78b56ad0d159e39f901f7c9cfed067d" }
+middleware = { git = "https://github.com/jvishnefske/middleware", rev = "8f52c257b78b56ad0d159e39f901f7c9cfed067d" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-clap = { version = "4.0", features = ["derive", "env"] }
-anyhow = "1.0"
-thiserror = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1.0", features = ["v4"] }
-ffmpeg-next = "7.0"
-fs2 = "0.4"
-async-trait = "0.1"
-futures = "0.3"
-bytes = "1.0"
-reqwest = { version = "0.11", features = ["stream"] }
+# statvfs(2) without unsafe and without libc: the disk usage of the
+# recordings' file system.
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+# The hash of the embedded ffmpeg, for its file name once unpacked.
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+# build.rs sets it when VSR_FFMPEG_EMBED names an ffmpeg to embed.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(embed_ffmpeg)'] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
