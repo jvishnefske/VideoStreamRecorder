@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review re-runs the checks, including the SonarCloud scan, when a draft is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -59,6 +61,8 @@ jobs:
       # coverage, never lower it.
       - run: cargo llvm-cov --locked --no-report
       - run: cargo llvm-cov report --cobertura --output-path cobertura.xml
+      # The same coverage as lcov, for SonarCloud (job "sonar").
+      - run: cargo llvm-cov report --lcov --output-path lcov.info
       - name: Summary
         run: |
           {
@@ -72,6 +76,45 @@ jobs:
         with:
           name: coverage
           path: cobertura.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov
+          path: lcov.info
+          if-no-files-found: error
+
+  sonar:
+    # CI analysis, so SonarCloud gets the coverage report (automatic analysis can't
+    # import one). Needs the SONAR_TOKEN secret and automatic analysis turned off.
+    name: sonarcloud
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history for blame and new-code detection
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lcov
+      - name: Check for the SonarCloud token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::SONAR_TOKEN secret is not set; SonarCloud can't receive this analysis."
+            exit 1
+          fi
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   payload:
     name: Payload (nix, static, ffmpeg inside)
